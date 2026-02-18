@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D Snap-Scroll World</title>
+    <style>
+        :root {
+            --card-angle: 270deg; /* Start at top (index 0) */
+            --orbit-radius: 50vh; /* Reduced to keep card visible when pivot is at Earth center */
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        }
+
+        .container {
+            width: 100vw;
+            height: 100vh;
+            overflow: visible; /* Changed from hidden to see if card is off-screen */
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            position: relative;
+        }
+
+        .earth {
+            width: 100vw;
+            height: 100vw;
+            position: relative;
+            top: 30vh;
+            transition: transform 0.3s ease;
+        }
+
+        /* 
+         * ORBIT PIVOT: Positioned at Earth's center
+         * Acts as the rotation origin for the orbiting card
+         * Positioned absolutely based on computed Earth center coordinates
+         */
+        .orbit-pivot {
+            position: absolute;
+            top: 0;
+            left: 0;
+            /* Will be set via JS to Earth's center */
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* Debug: Show pivot center point */
+        .orbit-pivot::before {
+            content: 'PIVOT';
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background: red;
+            border: 3px solid yellow;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 10000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 8px;
+            color: white;
+            font-weight: bold;
+        }
+
+        /* 
+         * ORBITING CARD
+         * Transform breakdown:
+         * 1. translate(-50%, -50%) - center card on pivot point
+         * 2. rotate(var(--card-angle)) - rotate around pivot (creates orbit position)
+         * 3. translateX(var(--orbit-radius)) - move outward along rotated axis
+         * 4. rotate(calc(-1 * var(--card-angle))) - counter-rotate to keep card upright
+         * 
+         * Result: Card orbits in a circle while staying upright
+         */
+        .card {
+            position: absolute;
+            background: white;
+            border-radius: 16px;
+            padding: 32px 40px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+            min-width: 300px;
+            max-width: 500px;
+            /* Orbit transform - card rotates around pivot and stays upright */
+            transform: translate(-50%, -50%) rotate(var(--card-angle)) translateX(var(--orbit-radius)) rotate(calc(-1 * var(--card-angle)));
+            /* Smooth orbital movement with easing */
+            transition: transform 0.5s cubic-bezier(0.4, 0.0, 0.2, 1);
+            /* Debug: Make card super visible */
+            border: 5px solid red;
+            z-index: 9999;
+            opacity: 1 !important;
+        }
+
+        .card h2 {
+            margin: 0 0 16px 0;
+            font-size: 28px;
+            color: #333;
+        }
+
+        .card p {
+            margin: 0;
+            font-size: 16px;
+            color: #666;
+            line-height: 1.6;
+        }
+
+        /* Fade during content update */
+        .card.updating {
+            opacity: 0.6;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <img src="planet-icon.svg" class="earth" />
+
+        <!-- Pivot point at Earth's center -->
+        <div class="orbit-pivot">
+            <!-- Card orbits around this pivot -->
+            <div class="card">
+                <h2 id="card-title">Section 1 default value</h2>
+                <p id="card-content">This is the first section. Scroll to navigate through the world.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /*
+         * SECTION CONTENT ARRAY
+         */
+        const sections = [
+            {
+                title: "Section 1 aa",
+                content: "This is the first section at the top of the world.",
+                angle: 270  // Top (12 o'clock position)
+            },
+            {
+                title: "Section 2",
+                content: "Welcome to the second section on the right side.",
+                angle: 23    // Right (3 o'clock position)
+            },
+            {
+                title: "Section 3",
+                content: "Third section here at the bottom of the orbit.",
+                angle: 90   // Bottom (6 o'clock position)
+            },
+            {
+                title: "Section 4",
+                content: "Final section on the left. Next scroll loops back.",
+                angle: 180  // Left (9 o'clock position)
+            }
+        ];
+
+        /*
+         * STATE VARIABLES
+         */
+        let currentSectionIndex = 0;
+        let currentAngle = 270; // Start at top (unbounded angle for smooth transitions)
+
+        const card = document.querySelector('.card');
+        const pivot = document.querySelector('.orbit-pivot');
+        const earth = document.querySelector('.earth');
+        const root = document.documentElement;
+
+        /*
+         * COMPUTE EARTH CENTER
+         * Calculates the actual on-screen center point of the Earth image
+         * Returns {x, y} coordinates relative to viewport
+         */
+        function computeEarthCenter() {
+            const rect = earth.getBoundingClientRect();
+            return {
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2
+            };
+        }
+
+        /*
+         * UPDATE PIVOT POSITION
+         * Positions the orbit pivot at viewport center (where Earth appears centered)
+         * Called on init and window resize
+         */
+        function updatePivotPosition() {
+            // OPTION 1: Use viewport center (keeps everything visible)
+            const centerX = window.innerWidth / 2;
+            // const centerY = window.innerHeight / 2;
+            
+            // OPTION 2: Use Earth's actual center (matched to Earth position)
+            const centerY = (window.innerHeight * 0.3) + (window.innerWidth / 2);
+            
+            // OPTION 2: Use Earth's actual center (but it's off-screen!)
+            // const centerY = (window.innerHeight * 0.3) + (window.innerWidth / 2);
+            
+            // OPTION 3: Compromise - use visible portion of Earth as center
+            // Earth starts at 30vh, so visible center is roughly at 50vh
+            // const centerY = window.innerHeight * 0.5; // 50vh
+            
+            pivot.style.left = `${centerX}px`;
+            pivot.style.top = `${centerY}px`;
+            
+            // Debug: Also show Earth's visual center
+            const earthRect = earth.getBoundingClientRect();
+            const earthVisualCenterX = earthRect.left + earthRect.width / 2;
+            const earthVisualCenterY = earthRect.top + earthRect.height / 2;
+            
+            console.log('=== PIVOT DEBUG ===');
+            console.log('Viewport size:', {w: window.innerWidth, h: window.innerHeight});
+            console.log('Pivot positioned at:', {x: centerX, y: centerY});
+            console.log('Earth bounding rect:', earthRect);
+            console.log('Earth actual center:', {x: earthVisualCenterX, y: earthVisualCenterY});
+            console.log('Earth center is OFF-SCREEN:', earthVisualCenterY > window.innerHeight);
+            console.log('Difference (pivot - earth):', {
+                x: centerX - earthVisualCenterX, 
+                y: centerY - earthVisualCenterY
+            });
+        }
+
+        /*
+         * UPDATE CARD ORBIT POSITION
+         * Updates CSS variable --card-angle to move card along orbit
+         * Handles angle continuity to avoid reverse rotation
+         * 
+         * ANGLE CONTINUITY LOGIC:
+         * - Keep track of unbounded currentAngle (can be > 360 or < 0)
+         * - When moving to a new target angle, choose the shortest path
+         * - This prevents unwanted reversals (e.g., 270° to 0° goes forward, not backward)
+         */
+        function updateCardOrbit(targetIndex) {
+            const targetAngle = sections[targetIndex].angle;
+            
+            // Calculate shortest rotation path
+            // Find the difference, then normalize to -180 to +180 range
+            let diff = targetAngle - (currentAngle % 360);
+            
+            // Normalize difference to [-180, 180]
+            while (diff > 180) diff -= 360;
+            while (diff < -180) diff += 360;
+            
+            // Update unbounded angle by the shortest difference
+            currentAngle += diff;
+            
+            // Set CSS variable (unbounded angle for continuous rotation)
+            root.style.setProperty('--card-angle', `${currentAngle}deg`);
+        }
+
+        /*
+         * UPDATE CARD CONTENT
+         * Updates the visible card text with current section
+         * Synced to happen mid-animation for smooth transition
+         */
+        function updateCard(immediate = false) {
+            const section = sections[currentSectionIndex];
+            
+            console.log('Updating to section:', currentSectionIndex, section); // Debug log
+            
+            const titleEl = document.getElementById('card-title');
+            const contentEl = document.getElementById('card-content');
+            
+            if (!titleEl || !contentEl) {
+                console.error('Card elements not found!', {titleEl, contentEl});
+                return;
+            }
+            
+            if (immediate) {
+                // Immediate update for initialization
+                titleEl.textContent = section.title;
+                contentEl.textContent = section.content;
+                console.log('Content updated immediately');
+            } else {
+                // Add updating class for subtle fade
+                card.classList.add('updating');
+                
+                // Update content mid-animation (250ms into 500ms transition)
+                setTimeout(() => {
+                    titleEl.textContent = section.title;
+                    contentEl.textContent = section.content;
+                    card.classList.remove('updating');
+                    console.log('Content updated'); // Debug log
+                }, 250);
+            }
+        }
+
+        /*
+         * WHEEL GESTURE HANDLER
+         * Original logic preserved - only additions are:
+         * - updateCardOrbit() call when rotation happens
+         * - updateCard() call synced with orbit animation
+         */
+        let currentRotation = 0;
+        let isGestureLocked = false;
+        let gestureAxis = null;
+        let gestureDirection = null;
+        let accumulatedDeltaX = 0;
+        let accumulatedDeltaY = 0;
+        let rawDeltaX = 0;
+        let rawDeltaY = 0;
+        let gestureEndTimer = null;
+        
+        const GESTURE_END_TIMEOUT = 40;
+        const DELTA_THRESHOLD = 5;
+
+        function handleWheel(event) {
+            event.preventDefault();
+
+            clearTimeout(gestureEndTimer);
+            
+            accumulatedDeltaX += Math.abs(event.deltaX);
+            accumulatedDeltaY += Math.abs(event.deltaY);
+            rawDeltaX += event.deltaX;
+            rawDeltaY += event.deltaY;
+
+            if (isGestureLocked) {
+                gestureEndTimer = setTimeout(endGesture, GESTURE_END_TIMEOUT);
+                return;
+            }
+
+            if (gestureAxis === null) {
+                if (accumulatedDeltaX >= 5 || accumulatedDeltaY >= 5) {
+                    if (accumulatedDeltaY > accumulatedDeltaX) {
+                        gestureAxis = 'vertical';
+                        gestureDirection = rawDeltaY > 0 ? 1 : -1;
+                    } else {
+                        gestureAxis = 'horizontal';
+                        gestureDirection = rawDeltaX > 0 ? 1 : -1;
+                    }
+                }
+            }
+
+            let shouldRotate = false;
+            
+            if (gestureAxis === 'vertical' && accumulatedDeltaY >= DELTA_THRESHOLD) {
+                currentRotation += gestureDirection * 90;
+                shouldRotate = true;
+            } else if (gestureAxis === 'horizontal' && accumulatedDeltaX >= DELTA_THRESHOLD) {
+                currentRotation += gestureDirection * 90;
+                shouldRotate = true;
+            }
+
+            if (shouldRotate) {
+                // Apply rotation to Earth
+                earth.style.transform = `rotate(${currentRotation}deg)`;
+                
+                /*
+                 * INDEX UPDATE & ORBIT SYNC
+                 * 1. Update section index (with cyclic wrapping)
+                 * 2. Update card orbit position (smooth arc movement)
+                 * 3. Update card content (mid-animation)
+                 */
+                currentSectionIndex += gestureDirection;
+                
+                // Cyclic wrapping (0-3)
+                if (currentSectionIndex < 0) {
+                    currentSectionIndex = sections.length - 1;
+                } else if (currentSectionIndex >= sections.length) {
+                    currentSectionIndex = 0;
+                }
+                
+                // Move card along orbit to new position
+                updateCardOrbit(currentSectionIndex);
+                
+                // Update card content
+                updateCard();
+                
+                isGestureLocked = true;
+            }
+
+            gestureEndTimer = setTimeout(endGesture, GESTURE_END_TIMEOUT);
+        }
+
+        function endGesture() {
+            isGestureLocked = false;
+            gestureAxis = null;
+            gestureDirection = null;
+            accumulatedDeltaX = 0;
+            accumulatedDeltaY = 0;
+            rawDeltaX = 0;
+            rawDeltaY = 0;
+        }
+
+        /*
+         * INITIALIZATION
+         */
+        // Position pivot at Earth center
+        updatePivotPosition();
+        
+        // Set initial card content
+        updateCard(true);
+        
+        // Update on window resize to keep orbit centered on Earth
+        window.addEventListener('resize', updatePivotPosition);
+        
+        // Attach wheel event listener
+        document.querySelector('.container').addEventListener('wheel', handleWheel, { passive: false });
+    </script>
+</body>
+
+</html>

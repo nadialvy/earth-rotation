@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matched Frame</title>
+
+    <style>
+        :root {
+            --frame-height: 520px;
+            --thickness: 300px;
+            --length: 100vw;
+            /* THIS controls the shared length */
+            --radius: 28px;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: #f5f5f5;
+        }
+
+        .frame {
+            width: 100vw;
+            height: var(--frame-height);
+            position: relative;
+        }
+
+        /* Common style */
+        .bar {
+            position: absolute;
+            border-radius: var(--radius);
+            opacity: .6;
+        }
+
+        /* TOP */
+        .top {
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: var(--length);
+            /* horizontal length */
+            height: var(--thickness);
+            background: #f7a8b576;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 24px;
+        }
+
+        /* BOTTOM */
+        .bottom {
+            position: fixed;
+            /* instead of absolute */
+            bottom: 0;
+            /* stick to viewport bottom */
+            left: 50%;
+            transform: translateX(-50%);
+            width: var(--length);
+            height: var(--thickness);
+            background: #84c6e376;
+        }
+
+
+        /* LEFT */
+        .left {
+            left: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            width: var(--thickness);
+            height: var(--length);
+            /* vertical height = same length */
+            background: #8bd98b66;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* RIGHT */
+        .right {
+            right: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            width: var(--thickness);
+            height: var(--length);
+            background: #f4d58b85;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .bottom p {
+            margin: 0;
+            padding: 20px;
+            color: white;
+            font-size: 24px;
+            rotate: 180deg;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .left p {
+            margin: 0;
+            padding: 20px;
+            color: black;
+            font-size: 24px;
+            rotate: -90deg;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .right p {
+            margin: 0;
+            padding: 20px;
+            color: black;
+            font-size: 24px;
+            rotate: 90deg;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="frame">
+        <div class="bar top"> halo </div>
+        <div class="bar bottom">
+            <p>bottom</p>
+        </div>
+        <div class="bar left">
+           <p>left</p>
+        </div>
+        <div class="bar right">
+            <p>right</p>
+        </div>
+    </div>
+
+</body>
+
+</html>

@@ -2,32 +2,183 @@
 <html lang="en">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>2D Snap-Scroll World</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Index + Injected Content</title>
+
     <style>
+        :root {
+            /* content frame variables (copied/compatible with your content.html) */
+            --frame-height: 520px;
+            --thickness: 300px;
+            --length: 100vw;
+            --radius: 28px;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        }
+
         .container {
             width: 100vw;
             height: 100vh;
             overflow: hidden;
+            position: relative;
+            background: #f5f5f5;
         }
 
+        /* Earth */
         .earth {
             width: 100vw;
             height: 100vw;
             position: relative;
-            top: 30vh;
+            top: 60vh;
             transition: transform 0.3s ease;
+            will-change: transform;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        .content-viewport {
+            position: absolute;
+            top: 0;
+            /* transform: translateY(-50%); */
+            left: 0;
+            width: 100vw;
+            height: 100vw;
+            /* match left/right bar height (var(--length)) */
+            overflow: visible;
+            /* don't crop — .container already clips */
+            pointer-events: none;
+        }
+
+        /* HUD is fixed, child fills it */
+        .hud-bottom {
+            position: fixed;
+            left: 50%;
+            transform: translateX(-50%);
+            bottom: 0;
+            width: var(--length);
+            height: var(--thickness);
+            z-index: 9999;
+            pointer-events: none;
+        }
+
+        .hud-bottom .bottom {
+            position: absolute;
+            /* IMPORTANT */
+            inset: 0;
+            /* fill hud-bottom */
+        }
+
+        /* Layer that will hold injected .frame and rotate together with Earth */
+        .content-layer {
+            position: absolute;
+            inset: 0;
+            z-index: 3;
+            /* above earth (change if you want behind) */
+            pointer-events: none;
+            /* don't block wheel gestures */
+            transition: transform 0.3s ease;
+            will-change: transform;
+              transform-origin: 50vw calc(30vh + 50vw);
+
+        }
+
+        /* === FRAME STYLES (scoped so they don't affect the page) === */
+        .content-layer .frame {
+            width: 100vw;
+            height: var(--frame-height);
+            position: relative;
+            top: 30vh;
+        }
+
+        .content-layer .bar {
+            position: absolute;
+            border-radius: var(--radius);
+            opacity: .6;
+        }
+
+        .content-layer .top {
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: var(--length);
+            height: var(--thickness);
+            background: #f7a8b5;
+        }
+
+        .content-layer .left {
+            left: 0;
+            top: 30vh;
+            transform: translateY(-16%);
+            width: var(--thickness);
+            height: var(--length);
+            background: #8bd98b;
+        }
+
+        .content-layer .right {
+            right: 0;
+            top: 30vh;
+            transform: translateY(-16%);
+            width: var(--thickness);
+            height: var(--length);
+            background: #f4d48b;
         }
     </style>
 </head>
 
 <body>
     <div class="container">
+        <!-- injected content will go here (from content.html) -->
+        <div class="content-layer" id="content-layer">
+            <div class="content-viewport" id="content-viewport">
+                <div id="content-root"></div>
+            </div>
+        </div>
+
+
+        <!-- earth -->
         <img src="planet-icon.svg" class="earth" />
+        <div class="hud-bottom" id="hud-bottom"></div>
+
     </div>
 
+
     <script>
+        // 1) LOAD content.html and extract only .frame into this page
+        (async function loadContent() {
+            try {
+                const res = await fetch('content.html', { cache: 'no-store' });
+                const text = await res.text();
+
+                const doc = new DOMParser().parseFromString(text, 'text/html');
+                const frame = doc.querySelector('.frame');
+                if (!frame) return;
+
+                // 1) Inject frame dulu
+                const root = document.getElementById('content-root');
+                root.appendChild(frame);
+
+                // 2) Baru pindahin bottom ke HUD (SETELAH inject)
+                const injectedFrame = root.querySelector('.frame');
+                const injectedBottom = injectedFrame.querySelector('.bottom');
+                if (injectedBottom) {
+                    document.getElementById('hud-bottom').appendChild(injectedBottom);
+                }
+
+            } catch (e) {
+                console.error('Failed to load content.html:', e);
+            }
+        })();
+
+
         /*
          * Direction-aware rotation based on scroll delta sign:
          * - Horizontal: right (deltaX > 0) = +90°, left (deltaX < 0) = -90°
@@ -36,84 +187,73 @@
          */
 
         const earth = document.querySelector('.earth');
+        const contentLayer = document.getElementById('content-layer');
         let currentRotation = 0;
 
         // Gesture state management
-        let isGestureLocked = false;      // True after rotation triggered; locked until gesture ends
-        let gestureAxis = null;            // 'horizontal' or 'vertical', locked per gesture
-        let gestureDirection = null;       // Sign of the scroll direction (+1 or -1)
+        let isGestureLocked = false;
+        let gestureAxis = null;
+        let gestureDirection = null;
         let accumulatedDeltaX = 0;
         let accumulatedDeltaY = 0;
-        let rawDeltaX = 0;                 // Track signed deltas to determine direction
+        let rawDeltaX = 0;
         let rawDeltaY = 0;
         let gestureEndTimer = null;
-        
-        const GESTURE_END_TIMEOUT = 40;    // ms of inactivity to consider gesture ended
-        const DELTA_THRESHOLD = 5;         // Accumulated delta needed to trigger rotation
+
+        const GESTURE_END_TIMEOUT = 40;
+        const DELTA_THRESHOLD = 5;
+
+        function applyWorldRotation() {
+            earth.style.transform = `rotate(${currentRotation}deg)`;
+            contentLayer.style.transform = `rotate(${currentRotation}deg)`;
+        }
 
         function handleWheel(event) {
-            event.preventDefault(); // Prevent default scrolling
+            event.preventDefault();
 
-            // Reset gesture end timer - gesture is still ongoing
             clearTimeout(gestureEndTimer);
-            
-            // Accumulate absolute deltas to check threshold
+
             accumulatedDeltaX += Math.abs(event.deltaX);
             accumulatedDeltaY += Math.abs(event.deltaY);
-            
-            // Accumulate signed deltas to determine direction
             rawDeltaX += event.deltaX;
             rawDeltaY += event.deltaY;
 
-            // If gesture already triggered a rotation, ignore further events until gesture ends
             if (isGestureLocked) {
-                // Still set timer to properly detect when gesture ends
                 gestureEndTimer = setTimeout(endGesture, GESTURE_END_TIMEOUT);
                 return;
             }
 
-            // Determine axis on first meaningful event of gesture (axis locking)
             if (gestureAxis === null) {
-                // Only lock axis once we have enough delta to determine direction
                 if (accumulatedDeltaX >= 5 || accumulatedDeltaY >= 5) {
-                    // Dominant axis determines gesture type
                     if (accumulatedDeltaY > accumulatedDeltaX) {
                         gestureAxis = 'vertical';
                         gestureDirection = rawDeltaY > 0 ? 1 : -1; // down = +1, up = -1
                     } else {
                         gestureAxis = 'horizontal';
-                        gestureDirection = rawDeltaX > 0 ? -1 : 1; // right = +1, left = -1
+                        gestureDirection = rawDeltaX > 0 ? -1 : 1; // (your existing mapping)
                     }
                 }
             }
 
-            // Check if accumulated delta exceeds threshold to trigger rotation
             let shouldRotate = false;
-            
+
             if (gestureAxis === 'vertical' && accumulatedDeltaY >= DELTA_THRESHOLD) {
-                // Vertical: down (+deltaY) = +90°, up (-deltaY) = -90°
                 currentRotation += gestureDirection * 90;
                 shouldRotate = true;
             } else if (gestureAxis === 'horizontal' && accumulatedDeltaX >= DELTA_THRESHOLD) {
-                // Horizontal: right (+deltaX) = +90°, left (-deltaX) = -90°
                 currentRotation += gestureDirection * 90;
                 shouldRotate = true;
             }
 
             if (shouldRotate) {
-                // Apply rotation
-                earth.style.transform = `rotate(${currentRotation}deg)`;
-                
-                // Lock gesture - no more rotations until this gesture completely ends
+                applyWorldRotation();
                 isGestureLocked = true;
             }
 
-            // Set timer to detect when gesture ends (no events for GESTURE_END_TIMEOUT ms)
             gestureEndTimer = setTimeout(endGesture, GESTURE_END_TIMEOUT);
         }
 
         function endGesture() {
-            // Reset all gesture state - ready for next gesture
             isGestureLocked = false;
             gestureAxis = null;
             gestureDirection = null;
@@ -123,8 +263,8 @@
             rawDeltaY = 0;
         }
 
-        // Add wheel event listener with passive: false to allow preventDefault
         document.querySelector('.container').addEventListener('wheel', handleWheel, { passive: false });
+
     </script>
 </body>
 
