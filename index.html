@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D Snap-Scroll World</title>
+    <style>
+        .container {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .earth {
+            width: 100vw;
+            height: 100vw;
+            position: relative;
+            top: 30vh;
+            transition: transform 0.3s ease;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <img src="planet-icon.svg" class="earth" />
+    </div>
+
+    <script>
+        /*
+         * Direction-aware rotation based on scroll delta sign:
+         * - Horizontal: right (deltaX > 0) = +90°, left (deltaX < 0) = -90°
+         * - Vertical: down (deltaY > 0) = +90°, up (deltaY < 0) = -90°
+         * - Gesture locking prevents double rotations from trackpad momentum
+         */
+
+        const earth = document.querySelector('.earth');
+        let currentRotation = 0;
+
+        // Gesture state management
+        let isGestureLocked = false;      // True after rotation triggered; locked until gesture ends
+        let gestureAxis = null;            // 'horizontal' or 'vertical', locked per gesture
+        let gestureDirection = null;       // Sign of the scroll direction (+1 or -1)
+        let accumulatedDeltaX = 0;
+        let accumulatedDeltaY = 0;
+        let rawDeltaX = 0;                 // Track signed deltas to determine direction
+        let rawDeltaY = 0;
+        let gestureEndTimer = null;
+        
+        const GESTURE_END_TIMEOUT = 40;    // ms of inactivity to consider gesture ended
+        const DELTA_THRESHOLD = 5;         // Accumulated delta needed to trigger rotation
+
+        function handleWheel(event) {
+            event.preventDefault(); // Prevent default scrolling
+
+            // Reset gesture end timer - gesture is still ongoing
+            clearTimeout(gestureEndTimer);
+            
+            // Accumulate absolute deltas to check threshold
+            accumulatedDeltaX += Math.abs(event.deltaX);
+            accumulatedDeltaY += Math.abs(event.deltaY);
+            
+            // Accumulate signed deltas to determine direction
+            rawDeltaX += event.deltaX;
+            rawDeltaY += event.deltaY;
+
+            // If gesture already triggered a rotation, ignore further events until gesture ends
+            if (isGestureLocked) {
+                // Still set timer to properly detect when gesture ends
+                gestureEndTimer = setTimeout(endGesture, GESTURE_END_TIMEOUT);
+                return;
+            }
+
+            // Determine axis on first meaningful event of gesture (axis locking)
+            if (gestureAxis === null) {
+                // Only lock axis once we have enough delta to determine direction
+                if (accumulatedDeltaX >= 5 || accumulatedDeltaY >= 5) {
+                    // Dominant axis determines gesture type
+                    if (accumulatedDeltaY > accumulatedDeltaX) {
+                        gestureAxis = 'vertical';
+                        gestureDirection = rawDeltaY > 0 ? 1 : -1; // down = +1, up = -1
+                    } else {
+                        gestureAxis = 'horizontal';
+                        gestureDirection = rawDeltaX > 0 ? -1 : 1; // right = +1, left = -1
+                    }
+                }
+            }
+
+            // Check if accumulated delta exceeds threshold to trigger rotation
+            let shouldRotate = false;
+            
+            if (gestureAxis === 'vertical' && accumulatedDeltaY >= DELTA_THRESHOLD) {
+                // Vertical: down (+deltaY) = +90°, up (-deltaY) = -90°
+                currentRotation += gestureDirection * 90;
+                shouldRotate = true;
+            } else if (gestureAxis === 'horizontal' && accumulatedDeltaX >= DELTA_THRESHOLD) {
+                // Horizontal: right (+deltaX) = +90°, left (-deltaX) = -90°
+                currentRotation += gestureDirection * 90;
+                shouldRotate = true;
+            }
+
+            if (shouldRotate) {
+                // Apply rotation
+                earth.style.transform = `rotate(${currentRotation}deg)`;
+                
+                // Lock gesture - no more rotations until this gesture completely ends
+                isGestureLocked = true;
+            }
+
+            // Set timer to detect when gesture ends (no events for GESTURE_END_TIMEOUT ms)
+            gestureEndTimer = setTimeout(endGesture, GESTURE_END_TIMEOUT);
+        }
+
+        function endGesture() {
+            // Reset all gesture state - ready for next gesture
+            isGestureLocked = false;
+            gestureAxis = null;
+            gestureDirection = null;
+            accumulatedDeltaX = 0;
+            accumulatedDeltaY = 0;
+            rawDeltaX = 0;
+            rawDeltaY = 0;
+        }
+
+        // Add wheel event listener with passive: false to allow preventDefault
+        document.querySelector('.container').addEventListener('wheel', handleWheel, { passive: false });
+    </script>
+</body>
+
+</html>
